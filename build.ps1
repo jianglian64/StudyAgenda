@@ -1,5 +1,5 @@
 param(
-    [string]$QtRoot = 'C:\yuan\tools\Qt\6.8.3\msvc2022_64',
+    [string]$QtRoot = 'C:\yuan\myproject\tools\Qt\6.8.3\msvc2022_64',
     [switch]$SkipTests,
     [switch]$SkipDeploy
 )
