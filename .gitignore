@@ -1,0 +1,9 @@
+/build/
+/dist/
+/CMakeUserPresets.json
+/.vs/
+*.user
+*.db
+*.db-shm
+*.db-wal
+/aqtinstall.log
