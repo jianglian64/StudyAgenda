@@ -34,3 +34,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -QtRoot "<你的
 ```
 
 构建完成后，可直接运行的程序与依赖文件会输出到 `dist` 目录。
+
+# 我说白了你要是安装完看不懂,不会用,那你还是把脑子捐了吧
