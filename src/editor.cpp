@@ -131,6 +131,8 @@ Editor::Editor(const Plan &plan, QDate effectiveDate, bool editing, bool onlyThi
         chip->setCheckable(true);
         chip->setChecked(plan.duration == mins);
         chip->setCursor(Qt::PointingHandCursor);
+        chip->setFocusPolicy(Qt::NoFocus);
+        chip->setAutoDefault(false);
         connect(chip, &QPushButton::clicked, this, [this, mins] {
             duration_->setValue(mins);
         });
@@ -182,6 +184,7 @@ Editor::Editor(const Plan &plan, QDate effectiveDate, bool editing, bool onlyThi
     repeat_->setCurrentIndex(plan.weekdays == 127 ? 0 : 1);
     repeat_->setEnabled(!onlyThis);
     repeat_->setMinimumHeight(34);
+    repeat_->setFocusPolicy(Qt::NoFocus);
     repCol->addWidget(repeat_);
     ruleTop->addLayout(repCol, 1);
     ruleLayout->addLayout(ruleTop);
@@ -204,6 +207,8 @@ Editor::Editor(const Plan &plan, QDate effectiveDate, bool editing, bool onlyThi
         days_[i]->setCheckable(true);
         days_[i]->setChecked(plan.weekdays & (1 << i));
         days_[i]->setCursor(Qt::PointingHandCursor);
+        days_[i]->setFocusPolicy(Qt::NoFocus);
+        days_[i]->setAutoDefault(false);
         weekLayout->addWidget(days_[i]);
     }
     weekLayout->addStretch();
@@ -222,6 +227,7 @@ Editor::Editor(const Plan &plan, QDate effectiveDate, bool editing, bool onlyThi
     hasEnd_ = new QCheckBox(QStringLiteral("设置结束日期（含当天）"));
     hasEnd_->setChecked(plan.end.isValid());
     hasEnd_->setEnabled(!onlyThis);
+    hasEnd_->setFocusPolicy(Qt::NoFocus);
     endRow->addWidget(hasEnd_);
 
     end_ = new QDateEdit(plan.end.isValid() ? plan.end : start_->date().addMonths(1));
@@ -254,13 +260,16 @@ Editor::Editor(const Plan &plan, QDate effectiveDate, bool editing, bool onlyThi
 
     auto *cancelBtn = new QPushButton(QStringLiteral("取消"));
     cancelBtn->setCursor(Qt::PointingHandCursor);
+    cancelBtn->setFocusPolicy(Qt::NoFocus);
+    cancelBtn->setAutoDefault(false);
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
     footer->addWidget(cancelBtn);
 
     auto *saveBtn = new QPushButton(QStringLiteral("保存计划"));
     saveBtn->setObjectName("savePlan");
     saveBtn->setProperty("primary", true);
-    saveBtn->setDefault(true);
+    saveBtn->setFocusPolicy(Qt::NoFocus);
+    saveBtn->setAutoDefault(false);
     saveBtn->setCursor(Qt::PointingHandCursor);
     connect(saveBtn, &QPushButton::clicked, this, [this] {
         const auto err = validationError(this->plan());

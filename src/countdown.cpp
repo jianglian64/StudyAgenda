@@ -65,6 +65,8 @@ CountdownWindow::CountdownWindow(QWidget *parent) : FrostedDialog(parent) {
     pinBtn_->setCheckable(true);
     pinBtn_->setChecked(alwaysOnTop_);
     pinBtn_->setCursor(Qt::PointingHandCursor);
+    pinBtn_->setFocusPolicy(Qt::NoFocus);
+    pinBtn_->setAutoDefault(false);
     connect(pinBtn_, &QPushButton::toggled, this, &CountdownWindow::setAlwaysOnTop);
     header->addWidget(pinBtn_);
 
@@ -72,6 +74,8 @@ CountdownWindow::CountdownWindow(QWidget *parent) : FrostedDialog(parent) {
     collapseBtn_->setObjectName("countdownCollapse");
     collapseBtn_->setProperty("ghost", true);
     collapseBtn_->setCursor(Qt::PointingHandCursor);
+    collapseBtn_->setFocusPolicy(Qt::NoFocus);
+    collapseBtn_->setAutoDefault(false);
     connect(collapseBtn_, &QPushButton::clicked, this, [this] {
         hide();
         emit collapsed();
@@ -139,6 +143,8 @@ CountdownWindow::CountdownWindow(QWidget *parent) : FrostedDialog(parent) {
     switchBtn_->setObjectName("countdownSwitch");
     switchBtn_->setProperty("ghost", true);
     switchBtn_->setCursor(Qt::PointingHandCursor);
+    switchBtn_->setFocusPolicy(Qt::NoFocus);
+    switchBtn_->setAutoDefault(false);
     connect(switchBtn_, &QPushButton::clicked, this, [this] {
         if (activeSessions_.size() <= 1) return;
         int idx = 0;
@@ -167,6 +173,8 @@ CountdownWindow::CountdownWindow(QWidget *parent) : FrostedDialog(parent) {
     openAgendaBtn_->setObjectName("countdownOpenAgenda");
     openAgendaBtn_->setProperty("ghost", true);
     openAgendaBtn_->setCursor(Qt::PointingHandCursor);
+    openAgendaBtn_->setFocusPolicy(Qt::NoFocus);
+    openAgendaBtn_->setAutoDefault(false);
     connect(openAgendaBtn_, &QPushButton::clicked, this, [this] {
         const auto s = currentSession();
         emit openAgendaRequested(s.date.isValid() ? s.date : QDate::currentDate());
@@ -177,6 +185,8 @@ CountdownWindow::CountdownWindow(QWidget *parent) : FrostedDialog(parent) {
     skipBtn_ = new QPushButton(QStringLiteral("已跳过"));
     skipBtn_->setObjectName("countdownSkip");
     skipBtn_->setCursor(Qt::PointingHandCursor);
+    skipBtn_->setFocusPolicy(Qt::NoFocus);
+    skipBtn_->setAutoDefault(false);
     connect(skipBtn_, &QPushButton::clicked, this, [this] {
         const auto s = currentSession();
         if (s.plan.id > 0) emit statusChosen(s, Status::Skipped);
@@ -187,6 +197,8 @@ CountdownWindow::CountdownWindow(QWidget *parent) : FrostedDialog(parent) {
     completeBtn_->setObjectName("countdownComplete");
     completeBtn_->setProperty("completedPrimary", true);
     completeBtn_->setCursor(Qt::PointingHandCursor);
+    completeBtn_->setFocusPolicy(Qt::NoFocus);
+    completeBtn_->setAutoDefault(false);
     connect(completeBtn_, &QPushButton::clicked, this, [this] {
         const auto s = currentSession();
         if (s.plan.id > 0) emit statusChosen(s, Status::Completed);
@@ -227,45 +239,67 @@ void CountdownWindow::renderActive() {
     }
     const auto &active = activeSessions_[idx];
     const auto &plan = active.session.plan;
+    const bool needLayout = !renderedValid_ || renderedFinished_
+        || renderedKey_ != active.key()
+        || renderedTitle_ != plan.title
+        || renderedNotes_ != plan.notes
+        || renderedTime_ != plan.time
+        || renderedDuration_ != plan.duration
+        || renderedOverlapCount_ != activeSessions_.size();
 
-    statusBadge_->setText(QStringLiteral("正在学习"));
-    statusBadge_->setStyleSheet(
-        "font-size:12px;font-weight:600;color:#A05A29;background:#F5E2D0;"
-        "border:1px solid #E8C9AE;border-radius:10px;padding:3px 10px;");
-    collapseBtn_->setText(QStringLiteral("收起"));
-    titleLabel_->setText(plan.title);
-    rangeLabel_->setText(QStringLiteral("%1  ·  共 %2 分钟").arg(timeRange(plan)).arg(plan.duration));
-    if (!plan.notes.isEmpty()) {
-        notesLabel_->setText(plan.notes);
-        notesLabel_->show();
-    } else {
-        notesLabel_->hide();
+    if (needLayout) {
+        statusBadge_->setText(QStringLiteral("正在学习"));
+        statusBadge_->setStyleSheet(
+            "font-size:12px;font-weight:600;color:#A05A29;background:#F5E2D0;"
+            "border:1px solid #E8C9AE;border-radius:10px;padding:3px 10px;");
+        collapseBtn_->setText(QStringLiteral("收起"));
+        titleLabel_->setText(plan.title);
+        rangeLabel_->setText(QStringLiteral("%1  ·  共 %2 分钟").arg(timeRange(plan)).arg(plan.duration));
+        if (!plan.notes.isEmpty()) {
+            notesLabel_->setText(plan.notes);
+            notesLabel_->show();
+        } else {
+            notesLabel_->hide();
+        }
+        clockLabel_->setStyleSheet(
+            "font-family:'Segoe UI', 'Microsoft YaHei UI', sans-serif;"
+            "font-size:40px;font-weight:700;color:#B86B35;background:transparent;padding:4px 0px;");
+        if (progressBar_->property("finished").toBool()) {
+            progressBar_->setProperty("finished", false);
+            progressBar_->style()->unpolish(progressBar_);
+            progressBar_->style()->polish(progressBar_);
+        }
+        hintLabel_->hide();
+        if (activeSessions_.size() > 1) {
+            overlapLabel_->setText(QStringLiteral("当前同时进行 %1 / %2 项学习").arg(idx + 1).arg(activeSessions_.size()));
+            overlapRow_->show();
+        } else {
+            overlapRow_->hide();
+        }
+
+        renderedValid_ = true;
+        renderedFinished_ = false;
+        renderedKey_ = active.key();
+        renderedTitle_ = plan.title;
+        renderedNotes_ = plan.notes;
+        renderedTime_ = plan.time;
+        renderedDuration_ = plan.duration;
+        renderedOverlapCount_ = activeSessions_.size();
+    } else if (activeSessions_.size() > 1) {
+        overlapLabel_->setText(QStringLiteral("当前同时进行 %1 / %2 项学习").arg(idx + 1).arg(activeSessions_.size()));
     }
 
     clockLabel_->setText(formatRemainingClock(active.remainingSecs));
-    clockLabel_->setStyleSheet(
-        "font-family:'Segoe UI', 'Microsoft YaHei UI', sans-serif;"
-        "font-size:40px;font-weight:700;color:#B86B35;background:transparent;padding:4px 0px;");
 
     const qint64 elapsedSecs = qMax<qint64>(0, active.totalSecs - active.remainingSecs);
     const int permille = active.totalSecs > 0
         ? static_cast<int>(qBound(qint64{0}, elapsedSecs * 1000 / active.totalSecs, qint64{1000}))
         : 0;
-    if (progressBar_->property("finished").toBool()) {
-        progressBar_->setProperty("finished", false);
-        progressBar_->style()->unpolish(progressBar_);
-        progressBar_->style()->polish(progressBar_);
-    }
     progressBar_->setValue(permille);
-    hintLabel_->hide();
 
-    if (activeSessions_.size() > 1) {
-        overlapLabel_->setText(QStringLiteral("当前同时进行 %1 / %2 项学习").arg(idx + 1).arg(activeSessions_.size()));
-        overlapRow_->show();
-    } else {
-        overlapRow_->hide();
+    if (needLayout && !isMinimized()) {
+        adjustSize();
     }
-    adjustSize();
 }
 
 void CountdownWindow::showFinished(const Session &session) {
@@ -303,11 +337,24 @@ void CountdownWindow::showFinished(const Session &session) {
     hintLabel_->setText(QStringLiteral("本段学习时间已结束，请记录本次学习状态。"));
     hintLabel_->show();
     overlapRow_->hide();
-    adjustSize();
+
+    renderedValid_ = true;
+    renderedFinished_ = true;
+    renderedKey_ = {session.plan.id, session.date};
+    renderedTitle_ = session.plan.title;
+    renderedNotes_ = session.plan.notes;
+    renderedTime_ = session.plan.time;
+    renderedDuration_ = session.plan.duration;
+    renderedOverlapCount_ = 0;
+
+    if (!isMinimized()) {
+        adjustSize();
+    }
 }
 
 void CountdownWindow::clearAndHide() {
     finishedMode_ = false;
+    renderedValid_ = false;
     activeSessions_.clear();
     selectedKey_ = {};
     finishedSession_ = {};
@@ -370,6 +417,7 @@ void CountdownWindow::positionInitial() {
 }
 
 void CountdownWindow::present(bool activate) {
+    prepareBackdrop();
     if (!positioned_) positionInitial();
     if (isMinimized()) showNormal();
     else show();

@@ -137,6 +137,7 @@ Window::Window(Store &store, bool background, QWidget *parent)
     prevBtn->setToolTip(QStringLiteral("前一天"));
     prevBtn->setFixedWidth(34);
     prevBtn->setCursor(Qt::PointingHandCursor);
+    prevBtn->setFocusPolicy(Qt::NoFocus);
     connect(prevBtn, &QPushButton::clicked, this, [this] {
         calendar_->setSelectedDate(selectedDate().addDays(-1));
     });
@@ -146,6 +147,7 @@ Window::Window(Store &store, bool background, QWidget *parent)
     todayBtn->setObjectName("today");
     todayBtn->setProperty("navBtn", true);
     todayBtn->setCursor(Qt::PointingHandCursor);
+    todayBtn->setFocusPolicy(Qt::NoFocus);
     connect(todayBtn, &QPushButton::clicked, this, [this] {
         calendar_->setSelectedDate(QDate::currentDate());
     });
@@ -157,6 +159,7 @@ Window::Window(Store &store, bool background, QWidget *parent)
     nextBtn->setToolTip(QStringLiteral("后一天"));
     nextBtn->setFixedWidth(34);
     nextBtn->setCursor(Qt::PointingHandCursor);
+    nextBtn->setFocusPolicy(Qt::NoFocus);
     connect(nextBtn, &QPushButton::clicked, this, [this] {
         calendar_->setSelectedDate(selectedDate().addDays(1));
     });
@@ -168,6 +171,7 @@ Window::Window(Store &store, bool background, QWidget *parent)
     createBtn->setObjectName("newPlan");
     createBtn->setProperty("primary", true);
     createBtn->setCursor(Qt::PointingHandCursor);
+    createBtn->setFocusPolicy(Qt::NoFocus);
     connect(createBtn, &QPushButton::clicked, this, &Window::createPlan);
     top->addWidget(createBtn);
     content->addLayout(top);
@@ -208,6 +212,7 @@ Window::Window(Store &store, bool background, QWidget *parent)
     openCountdownBtn_->setObjectName("openCountdown");
     openCountdownBtn_->setProperty("chip", true);
     openCountdownBtn_->setCursor(Qt::PointingHandCursor);
+    openCountdownBtn_->setFocusPolicy(Qt::NoFocus);
     openCountdownBtn_->hide();
     connect(openCountdownBtn_, &QPushButton::clicked, this, &Window::reopenCountdown);
     nextOuter->addWidget(openCountdownBtn_, 0, Qt::AlignVCenter);
@@ -237,6 +242,7 @@ Window::Window(Store &store, bool background, QWidget *parent)
     auto *emptyCta = new QPushButton(QStringLiteral("＋ 新建学习计划"));
     emptyCta->setProperty("primary", true);
     emptyCta->setCursor(Qt::PointingHandCursor);
+    emptyCta->setFocusPolicy(Qt::NoFocus);
     connect(emptyCta, &QPushButton::clicked, this, &Window::createPlan);
     emptyLayout->addWidget(emptyCta, 0, Qt::AlignCenter);
     content->addWidget(emptyCard_, 1);
@@ -246,9 +252,12 @@ Window::Window(Store &store, bool background, QWidget *parent)
     scrollArea_->setWidgetResizable(true);
     scrollArea_->setFrameShape(QFrame::NoFrame);
     scrollArea_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scrollArea_->setFocusPolicy(Qt::NoFocus);
 
     agendaList_ = new QWidget;
     agendaList_->setObjectName("agendaList");
+    retiredContainer_ = new QWidget(this);
+    retiredContainer_->hide();
     agendaLayout_ = new QVBoxLayout(agendaList_);
     agendaLayout_->setContentsMargins(2, 2, 6, 8);
     agendaLayout_->setSpacing(12);
@@ -355,7 +364,8 @@ void Window::clearCards() {
     while (agendaLayout_->count() > 0) {
         auto *item = agendaLayout_->takeAt(0);
         if (auto *widget = item->widget()) {
-            widget->setParent(nullptr);
+            widget->hide();
+            widget->setParent(retiredContainer_);
             widget->deleteLater();
         }
         delete item;
@@ -482,8 +492,9 @@ void Window::applySessionStatus(const Session &session, Status status) {
         && finishedSession_->date == session.date) {
         finishedSession_.reset();
     }
+    bool refreshed = false;
     if (background_) {
-        syncCountdown(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone(), false);
+        refreshed = syncCountdown(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone(), false);
     } else if (countdownWindow_) {
         if (!finishedSession_.has_value()) {
             activeSessions_.erase(
@@ -495,7 +506,7 @@ void Window::applySessionStatus(const Session &session, Status status) {
             else countdownWindow_->updateRunning(activeSessions_);
         }
     }
-    refresh();
+    if (!refreshed) refresh();
 }
 
 void Window::reopenCountdown() {
@@ -532,12 +543,25 @@ void Window::updateLiveCountdownUi() {
     }
 }
 
-void Window::syncCountdown(const QDateTime &now, qint64 monotonicMs, const QTimeZone &zone, bool autoPopup) {
+void Window::resetReminderTracking() {
+    reminder_.reset();
+    tracker_.reset();
+}
+
+bool Window::syncCountdown(const QDateTime &now, qint64 monotonicMs, const QTimeZone &zone, bool autoPopup) {
     const bool hadActive = !activeSessions_.isEmpty();
     const SessionKey prevFirstKey = hadActive ? activeSessions_.first().key() : SessionKey{};
 
     const auto update = tracker_.sync(now, monotonicMs, zone);
     activeSessions_ = update.active;
+
+    autoPresentedKeys_.erase(
+        std::remove_if(autoPresentedKeys_.begin(), autoPresentedKeys_.end(), [&](const SessionKey &k) {
+            return std::none_of(activeSessions_.begin(), activeSessions_.end(), [&](const ActiveSession &a) {
+                return a.key() == k;
+            });
+        }),
+        autoPresentedKeys_.end());
 
     if (finishedSession_.has_value()) {
         bool stillPending = false;
@@ -584,10 +608,19 @@ void Window::syncCountdown(const QDateTime &now, qint64 monotonicMs, const QTime
                 }
             }
             if (!collapsedStillActive) collapsedKey_ = {};
+            const auto currentKey = countdownWindow_->currentKey();
+            const bool alreadyPresented = std::any_of(
+                autoPresentedKeys_.begin(), autoPresentedKeys_.end(),
+                [&](const SessionKey &k) { return k == currentKey; });
             const bool shouldPopup = autoPopup
-                && collapsedKey_ != countdownWindow_->currentKey()
+                && collapsedKey_ != currentKey
+                && !alreadyPresented
+                && !countdownWindow_->isMinimized()
                 && (!update.started.isEmpty() || !initializedCountdown_);
-            if (shouldPopup) countdownWindow_->present(false);
+            if (shouldPopup) {
+                autoPresentedKeys_.append(currentKey);
+                countdownWindow_->present(false);
+            }
         }
     } else {
         collapsedKey_ = {};
@@ -598,7 +631,11 @@ void Window::syncCountdown(const QDateTime &now, qint64 monotonicMs, const QTime
 
     initializedCountdown_ = true;
     updateLiveCountdownUi();
-    if (structureChanged) refresh();
+    if (structureChanged) {
+        refresh();
+        return true;
+    }
+    return false;
 }
 
 void Window::createPlan() {
@@ -610,10 +647,11 @@ void Window::createPlan() {
         store_.create(editor.plan());
         calendar_->refreshMarks();
         calendar_->setSelectedDate(editor.plan().start);
+        bool refreshed = false;
         if (background_) {
-            syncCountdown(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone(), true);
+            refreshed = syncCountdown(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone(), true);
         }
-        refresh();
+        if (!refreshed) refresh();
     } catch (const std::exception &e) {
         showError(e);
     }
@@ -632,10 +670,11 @@ void Window::editSession(const Session &session, bool deleting) {
             store_.edit(session, editor.plan(), *range);
         }
         calendar_->refreshMarks();
+        bool refreshed = false;
         if (background_) {
-            syncCountdown(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone(), false);
+            refreshed = syncCountdown(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone(), false);
         }
-        refresh();
+        if (!refreshed) refresh();
     } catch (const std::exception &e) {
         showError(e);
     }
@@ -658,8 +697,8 @@ void Window::tick() {
             finishedSession_.reset();
             tray_->showMessage(QStringLiteral("该学习了 · StudyAgenda"), lines.join('\n'), QSystemTrayIcon::Information);
         }
-        syncCountdown(now, mono, zone, true);
-        if (!due.isEmpty()) refresh();
+        const bool refreshed = syncCountdown(now, mono, zone, true);
+        if (!due.isEmpty() && !refreshed) refresh();
 
         const auto today = QDate::currentDate();
         if (today != today_) {
@@ -686,9 +725,12 @@ void Window::closeEvent(QCloseEvent *event) {
 bool Window::nativeEvent(const QByteArray &type, void *message, qintptr *result) {
 #ifdef Q_OS_WIN
     const auto *msg = static_cast<MSG *>(message);
-    if (msg->message == WM_POWERBROADCAST || msg->message == WM_TIMECHANGE || msg->message == WM_SETTINGCHANGE) {
-        reminder_.reset();
-        tracker_.reset();
+    const bool powerSuspendOrResume = (msg->message == WM_POWERBROADCAST)
+        && (msg->wParam == PBT_APMSUSPEND
+            || msg->wParam == PBT_APMRESUMESUSPEND
+            || msg->wParam == PBT_APMRESUMEAUTOMATIC);
+    if (powerSuspendOrResume || msg->message == WM_TIMECHANGE || msg->message == WM_SETTINGCHANGE) {
+        resetReminderTracking();
     }
 #endif
     return QMainWindow::nativeEvent(type, message, result);

@@ -29,7 +29,8 @@ public:
     void refresh();
     QDate selectedDate() const;
     bool trayVisible() const;
-    void syncCountdown(const QDateTime &now, qint64 monotonicMs, const QTimeZone &zone, bool autoPopup = true);
+    bool syncCountdown(const QDateTime &now, qint64 monotonicMs, const QTimeZone &zone, bool autoPopup = true);
+    void resetReminderTracking();
     CountdownWindow *countdownWindow() const;
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -51,12 +52,14 @@ private:
     QFrame *emptyCard_;
     QScrollArea *scrollArea_;
     QWidget *agendaList_;
+    QWidget *retiredContainer_;
     QVBoxLayout *agendaLayout_;
     QSystemTrayIcon *tray_;
     QAction *openCountdownAction_;
     std::unique_ptr<CountdownWindow> countdownWindow_;
     QVector<Session> sessions_;
     QVector<ActiveSession> activeSessions_;
+    QVector<SessionKey> autoPresentedKeys_;
     std::optional<Session> finishedSession_;
     SessionKey collapsedKey_;
     bool initializedCountdown_ = false;

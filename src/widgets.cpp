@@ -1,8 +1,10 @@
 #include "widgets.h"
 #include "theme.h"
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
@@ -86,10 +88,22 @@ void FrostedDialog::applyNativeBackdrop() {
 #endif
 }
 
+void FrostedDialog::prepareBackdrop() {
+    applyNativeBackdrop();
+}
+
 void FrostedDialog::showEvent(QShowEvent *event) {
     QDialog::showEvent(event);
     applyNativeBackdrop();
     update();
+}
+
+void FrostedDialog::keyPressEvent(QKeyEvent *event) {
+    if (event->key() == Qt::Key_Escape || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+        event->ignore();
+        return;
+    }
+    QDialog::keyPressEvent(event);
 }
 
 void FrostedDialog::paintEvent(QPaintEvent *event) {
@@ -113,6 +127,9 @@ PaperCalendar::PaperCalendar(Store &store, QWidget *parent)
     setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
     setHorizontalHeaderFormat(QCalendarWidget::ShortDayNames);
     setGridVisible(false);
+    setFocusPolicy(Qt::NoFocus);
+    for (auto *view : findChildren<QAbstractItemView *>()) view->setFocusPolicy(Qt::NoFocus);
+    for (auto *btn : findChildren<QToolButton *>()) btn->setFocusPolicy(Qt::NoFocus);
 
     QTextCharFormat headerFmt;
     headerFmt.setForeground(theme::kTextSecondary);
@@ -344,6 +361,7 @@ SessionCard::SessionCard(const Session &session, bool isNext, bool isActive, boo
     statusCombo->setCurrentIndex(static_cast<int>(session.status));
     statusCombo->setFixedWidth(98);
     statusCombo->setCursor(Qt::PointingHandCursor);
+    statusCombo->setFocusPolicy(Qt::NoFocus);
     const char *role = session.status == Status::Completed ? "completed"
         : (session.status == Status::Skipped ? "skipped" : "pending");
     statusCombo->setProperty("statusRole", role);
@@ -360,12 +378,14 @@ SessionCard::SessionCard(const Session &session, bool isNext, bool isActive, boo
         editBtn->setObjectName(QString("edit_%1").arg(session.plan.id));
         editBtn->setProperty("ghost", true);
         editBtn->setCursor(Qt::PointingHandCursor);
+        editBtn->setFocusPolicy(Qt::NoFocus);
         connect(editBtn, &QPushButton::clicked, this, [this] { emit editRequested(session_); });
 
         auto *delBtn = new QPushButton(QStringLiteral("删除"));
         delBtn->setObjectName(QString("delete_%1").arg(session.plan.id));
         delBtn->setProperty("dangerGhost", true);
         delBtn->setCursor(Qt::PointingHandCursor);
+        delBtn->setFocusPolicy(Qt::NoFocus);
         connect(delBtn, &QPushButton::clicked, this, [this] { emit deleteRequested(session_); });
 
         btnRow->addWidget(editBtn);
@@ -415,6 +435,8 @@ ScopeDialog::ScopeDialog(bool deleting, QWidget *parent) : FrostedDialog(parent)
         btn->setProperty("scopeCard", true);
         if (deleting) btn->setProperty("dangerScope", true);
         btn->setCursor(Qt::PointingHandCursor);
+        btn->setFocusPolicy(Qt::NoFocus);
+        btn->setAutoDefault(false);
         btn->setText(title + QStringLiteral("\n") + subtitle);
         btn->setMinimumHeight(62);
         connect(btn, &QPushButton::clicked, this, [this, scope] {
@@ -441,7 +463,8 @@ ScopeDialog::ScopeDialog(bool deleting, QWidget *parent) : FrostedDialog(parent)
     auto *footer = new QHBoxLayout;
     footer->addStretch();
     auto *cancel = new QPushButton(QStringLiteral("取消"));
-    cancel->setDefault(true);
+    cancel->setFocusPolicy(Qt::NoFocus);
+    cancel->setAutoDefault(false);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     footer->addWidget(cancel);
     layout->addLayout(footer);
@@ -484,7 +507,8 @@ NoticeDialog::NoticeDialog(const QString &title, const QString &message, QWidget
     footer->addStretch();
     auto *ok = new QPushButton(QStringLiteral("我知道了"));
     ok->setProperty("primary", true);
-    ok->setDefault(true);
+    ok->setFocusPolicy(Qt::NoFocus);
+    ok->setAutoDefault(false);
     connect(ok, &QPushButton::clicked, this, &QDialog::accept);
     footer->addWidget(ok);
     layout->addLayout(footer);

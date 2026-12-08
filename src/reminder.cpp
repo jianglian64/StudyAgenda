@@ -68,7 +68,6 @@ QVector<Session> Reminder::poll(const QDateTime &now, qint64 monotonicMs, const 
 
 void CountdownTracker::reset() {
     last_ = {};
-    tracked_.clear();
 }
 
 CountdownUpdate CountdownTracker::sync(const QDateTime &now, qint64 monotonicMs, const QTimeZone &zone) {

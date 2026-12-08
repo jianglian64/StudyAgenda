@@ -62,6 +62,14 @@ private:
     bool finishedMode_ = false;
     bool alwaysOnTop_ = true;
     bool positioned_ = false;
+    bool renderedValid_ = false;
+    bool renderedFinished_ = false;
+    SessionKey renderedKey_;
+    QString renderedTitle_;
+    QString renderedNotes_;
+    QTime renderedTime_;
+    int renderedDuration_ = 0;
+    qsizetype renderedOverlapCount_ = 0;
 
     void renderActive();
     void applyTopMost();

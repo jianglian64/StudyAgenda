@@ -3,6 +3,7 @@
 #include "reminder.h"
 #include "widgets.h"
 #include "window.h"
+#include <QApplication>
 #include <QCalendarWidget>
 #include <QComboBox>
 #include <QDateEdit>
@@ -249,9 +250,13 @@ private slots:
         const auto planId = store.sessions(QDate::currentDate()).first().plan.id;
         auto *combo = cards.first()->findChild<QComboBox *>(QString("status_%1").arg(planId));
         QVERIFY(combo);
+        QCOMPARE(combo->focusPolicy(), Qt::NoFocus);
         combo->setCurrentIndex(1);
         QTRY_COMPARE(store.sessions(QDate::currentDate()).first().status,Status::Completed);
         QCoreApplication::processEvents();
+        for (auto *tlw : QApplication::topLevelWidgets()) {
+            QVERIFY(!qobject_cast<SessionCard *>(tlw));
+        }
         QTest::mouseClick(window.findChild<QPushButton *>("nextDay"),Qt::LeftButton);
         QCOMPARE(window.selectedDate(),QDate::currentDate().addDays(1));
         QCoreApplication::processEvents();
@@ -310,6 +315,13 @@ private slots:
         u = tracker.sync(QDateTime(day, QTime(19, 0, 0), zone), 2000, zone);
         QCOMPARE(u.active.size(), 1);
         QCOMPARE(u.started.size(), 1);
+        QVERIFY(u.finished.isEmpty());
+
+        // A broadcast reset while active must NOT re-emit started on the next tick.
+        tracker.reset();
+        u = tracker.sync(QDateTime(day, QTime(19, 0, 1), zone), 3000, zone);
+        QCOMPARE(u.active.size(), 1);
+        QVERIFY(u.started.isEmpty());
         QVERIFY(u.finished.isEmpty());
 
         // Jump to 19:29:59 (re-establishes active baseline), then advance 1 second continuously to end.
@@ -387,13 +399,38 @@ private slots:
         // Reopen from main window hero button
         auto *reopen = window.findChild<QPushButton *>("openCountdown");
         QVERIFY(reopen && reopen->isVisible());
+        QCOMPARE(reopen->focusPolicy(), Qt::NoFocus);
         QTest::mouseClick(reopen, Qt::LeftButton);
         QVERIFY(cw->isVisible());
+
+        // Verify all countdown buttons have NoFocus & autoDefault=false, and Esc/Enter/Ctrl+Space do nothing
+        for (auto *btn : cw->findChildren<QPushButton *>()) {
+            QCOMPARE(btn->focusPolicy(), Qt::NoFocus);
+            QVERIFY(!btn->autoDefault());
+        }
+        QTest::keyClick(cw, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(cw, Qt::Key_Escape);
+        QTest::keyClick(cw, Qt::Key_Return);
+        QCoreApplication::processEvents();
+        QVERIFY(cw->isVisible());
+        QCOMPARE(store.sessions(today).first().status, Status::Pending);
+
+        // Minimizing the window + Ctrl+Space on main window + system broadcast reset must keep it minimized
+        cw->showMinimized();
+        QCoreApplication::processEvents();
+        QVERIFY(cw->isMinimized());
+        QTest::keyClick(&window, Qt::Key_Space, Qt::ControlModifier);
+        window.resetReminderTracking();
+        window.syncCountdown(QDateTime(today, QTime(10, 0, 2), zone), 3000, zone, true);
+        window.syncCountdown(QDateTime(today, QTime(10, 0, 3), zone), 4000, zone, true);
+        QCoreApplication::processEvents();
+        QVERIFY(cw->isMinimized());
 
         // Reach end time continuously -> enters finished wrap-up mode without auto-changing status
         window.syncCountdown(QDateTime(today, QTime(10, 29, 59), zone), 50000, zone, true);
         window.syncCountdown(QDateTime(today, QTime(10, 30, 0), zone), 51000, zone, true);
         QVERIFY(cw->isVisible());
+        QVERIFY(!cw->isMinimized());
         QVERIFY(cw->isFinishedMode());
         QCOMPARE(cw->findChild<QLabel *>("countdownClock")->text(), QStringLiteral("00:00"));
         QCOMPARE(store.sessions(today).first().status, Status::Pending);

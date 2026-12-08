@@ -1,9 +1,11 @@
 #include "window.h"
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QCommandLineOption>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QKeyEvent>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLockFile>
@@ -15,8 +17,28 @@
 #include <QTimer>
 #include <QDebug>
 
+namespace {
+class ButtonShortcutBlocker : public QObject {
+public:
+    using QObject::QObject;
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if ((event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
+            && qobject_cast<QAbstractButton *>(watched)) {
+            const auto *keyEvent = static_cast<QKeyEvent *>(event);
+            if (keyEvent->key() == Qt::Key_Space || keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) {
+                return true;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+} // namespace
+
 int main(int argc, char *argv[]) {
     QApplication app(argc,argv);
+    ButtonShortcutBlocker shortcutBlocker(&app);
+    app.installEventFilter(&shortcutBlocker);
     QApplication::setApplicationName("StudyAgenda");
     QApplication::setApplicationVersion("0.1.0");
     QApplication::setOrganizationName("StudyAgenda");

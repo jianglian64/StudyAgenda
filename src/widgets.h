@@ -14,9 +14,11 @@ class FrostedDialog : public QDialog {
 public:
     explicit FrostedDialog(QWidget *parent = nullptr);
     bool isFrostedActive() const { return frostedActive_; }
+    void prepareBackdrop();
 protected:
     void showEvent(QShowEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
 private:
     bool frostedActive_ = false;
     bool backdropApplied_ = false;
