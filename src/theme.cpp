@@ -134,6 +134,25 @@ QPushButton[primary="true"]:pressed {
     background-color: #8B4D22;
 }
 
+QPushButton[completedPrimary="true"] {
+    background-color: #3D6B52;
+    color: #FFFDF9;
+    border: 1px solid #325944;
+    border-radius: 10px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton[completedPrimary="true"]:hover {
+    background-color: #325944;
+    border-color: #294A38;
+}
+
+QPushButton[completedPrimary="true"]:pressed {
+    background-color: #284836;
+}
+
 QPushButton[ghost="true"] {
     background-color: transparent;
     border: 1px solid transparent;
@@ -286,7 +305,7 @@ QComboBox::drop-down {
     background: transparent;
 }
 
-QComboBox::down-arrow, QDateEdit::down-arrow {
+QComboBox::down-arrow {
     width: 0px;
     height: 0px;
     border-left: 4px solid transparent;
@@ -294,16 +313,8 @@ QComboBox::down-arrow, QDateEdit::down-arrow {
     border-top: 5px solid #6B645B;
 }
 
-QDateEdit::drop-down {
-    subcontrol-origin: padding;
-    subcontrol-position: top right;
-    width: 24px;
-    border: none;
-    border-left: 1px solid #EAE2D6;
-    background: transparent;
-}
-
 QTimeEdit::up-button, QTimeEdit::down-button,
+QDateEdit::up-button, QDateEdit::down-button,
 QSpinBox::up-button, QSpinBox::down-button {
     width: 20px;
     border: none;
@@ -311,7 +322,7 @@ QSpinBox::up-button, QSpinBox::down-button {
     background: transparent;
 }
 
-QTimeEdit::up-arrow, QSpinBox::up-arrow {
+QTimeEdit::up-arrow, QDateEdit::up-arrow, QSpinBox::up-arrow {
     width: 0px;
     height: 0px;
     border-left: 4px solid transparent;
@@ -319,7 +330,7 @@ QTimeEdit::up-arrow, QSpinBox::up-arrow {
     border-bottom: 4px solid #6B645B;
 }
 
-QTimeEdit::down-arrow, QSpinBox::down-arrow {
+QTimeEdit::down-arrow, QDateEdit::down-arrow, QSpinBox::down-arrow {
     width: 0px;
     height: 0px;
     border-left: 4px solid transparent;
@@ -328,8 +339,8 @@ QTimeEdit::down-arrow, QSpinBox::down-arrow {
 }
 
 QTimeEdit::up-button:hover, QTimeEdit::down-button:hover,
-QSpinBox::up-button:hover, QSpinBox::down-button:hover,
-QDateEdit::drop-down:hover {
+QDateEdit::up-button:hover, QDateEdit::down-button:hover,
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {
     background: #EFEAE0;
 }
 
@@ -403,6 +414,16 @@ QProgressBar {
 }
 
 QProgressBar::chunk {
+    background-color: #3D6B52;
+    border-radius: 4px;
+}
+
+QProgressBar#countdownProgress::chunk {
+    background-color: #B86B35;
+    border-radius: 4px;
+}
+
+QProgressBar#countdownProgress[finished="true"]::chunk {
     background-color: #3D6B52;
     border-radius: 4px;
 }

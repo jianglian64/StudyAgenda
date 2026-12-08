@@ -1,9 +1,11 @@
+#include "countdown.h"
 #include "editor.h"
 #include "reminder.h"
 #include "widgets.h"
 #include "window.h"
 #include <QCalendarWidget>
 #include <QComboBox>
+#include <QDateEdit>
 #include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
@@ -218,7 +220,11 @@ private slots:
             QVERIFY(editor);
             auto *title = editor->findChild<QLineEdit *>("planTitle");
             auto *save = editor->findChild<QPushButton *>("savePlan");
-            QVERIFY(title && save);
+            auto *startEdit = editor->findChild<QDateEdit *>("planStart");
+            auto *endEdit = editor->findChild<QDateEdit *>("planEnd");
+            QVERIFY(title && save && startEdit && endEdit);
+            QVERIFY(!startEdit->calendarPopup());
+            QVERIFY(!endEdit->calendarPopup());
             QTest::mouseClick(save,Qt::LeftButton);
             QVERIFY(editor->isVisible()); // empty titles are rejected in the actual dialog
             QVERIFY(!editor->findChild<QLabel *>("validationError")->text().isEmpty());
@@ -259,6 +265,145 @@ private slots:
             QCoreApplication::processEvents();
             QVERIFY(window.grab().save(screenshot));
         }
+    }
+    void countdownActiveAndCrossMidnight() {
+        Store store(":memory:");
+        Plan p = sample(QDate(2030, 1, 7));
+        p.time = QTime(23, 50);
+        p.duration = 30;
+        const auto id = store.create(p);
+        const QTimeZone zone("UTC");
+        const auto session = store.sessions(p.start).first();
+        QCOMPARE(localEnd(session, zone), QDateTime(QDate(2030, 1, 8), QTime(0, 20), zone));
+
+        QVERIFY(activeSessions(store, QDateTime(QDate(2030, 1, 7), QTime(23, 49, 59), zone), zone).isEmpty());
+        const auto atStart = activeSessions(store, QDateTime(QDate(2030, 1, 7), QTime(23, 50, 0), zone), zone);
+        QCOMPARE(atStart.size(), 1);
+        QCOMPARE(atStart.first().remainingSecs, 1800);
+        QCOMPARE(formatRemainingClock(atStart.first().remainingSecs), QStringLiteral("30:00"));
+        QCOMPARE(formatRemainingClock(3661), QStringLiteral("1:01:01"));
+
+        const auto afterMidnight = activeSessions(store, QDateTime(QDate(2030, 1, 8), QTime(0, 10, 0), zone), zone);
+        QCOMPARE(afterMidnight.size(), 1);
+        QCOMPARE(afterMidnight.first().remainingSecs, 600);
+        QCOMPARE(formatRemainingClock(afterMidnight.first().remainingSecs), QStringLiteral("10:00"));
+
+        QVERIFY(activeSessions(store, QDateTime(QDate(2030, 1, 8), QTime(0, 20, 0), zone), zone).isEmpty());
+
+        store.setStatus(id, p.start, Status::Completed);
+        QVERIFY(activeSessions(store, QDateTime(QDate(2030, 1, 8), QTime(0, 10, 0), zone), zone).isEmpty());
+    }
+    void countdownTrackerLifecycleAndSleep() {
+        Store store(":memory:");
+        const QDate day(2030, 1, 7);
+        const QTimeZone zone("UTC");
+
+        Plan p1 = sample(day);
+        p1.time = QTime(19, 0);
+        p1.duration = 30;
+        store.create(p1);
+
+        CountdownTracker tracker(store);
+        auto u = tracker.sync(QDateTime(day, QTime(18, 59, 59), zone), 1000, zone);
+        QVERIFY(u.active.isEmpty() && u.started.isEmpty() && u.finished.isEmpty());
+
+        u = tracker.sync(QDateTime(day, QTime(19, 0, 0), zone), 2000, zone);
+        QCOMPARE(u.active.size(), 1);
+        QCOMPARE(u.started.size(), 1);
+        QVERIFY(u.finished.isEmpty());
+
+        // Jump to 19:29:59 (re-establishes active baseline), then advance 1 second continuously to end.
+        u = tracker.sync(QDateTime(day, QTime(19, 29, 59), zone), 10000, zone);
+        QCOMPARE(u.active.size(), 1);
+        QVERIFY(u.finished.isEmpty());
+
+        u = tracker.sync(QDateTime(day, QTime(19, 30, 0), zone), 11000, zone);
+        QVERIFY(u.active.isEmpty());
+        QCOMPARE(u.finished.size(), 1);
+        QCOMPARE(u.finished.first().plan.title, p1.title);
+
+        // Sleep gap across end time must NOT fire stale finished event.
+        Plan p2 = sample(day);
+        p2.title = QStringLiteral("睡眠跳过测试");
+        p2.time = QTime(20, 0);
+        p2.duration = 10;
+        store.create(p2);
+        u = tracker.sync(QDateTime(day, QTime(20, 9, 59), zone), 20000, zone);
+        QCOMPARE(u.active.size(), 1);
+        u = tracker.sync(QDateTime(day, QTime(20, 10, 20), zone), 41000, zone);
+        QVERIFY(u.active.isEmpty());
+        QVERIFY(u.finished.isEmpty());
+
+        // Marking Completed before end time must NOT fire finished event.
+        Plan p3 = sample(day);
+        p3.title = QStringLiteral("提前完成测试");
+        p3.time = QTime(21, 0);
+        p3.duration = 10;
+        const auto id3 = store.create(p3);
+        u = tracker.sync(QDateTime(day, QTime(21, 9, 59), zone), 50000, zone);
+        QCOMPARE(u.active.size(), 1);
+        store.setStatus(id3, day, Status::Completed);
+        u = tracker.sync(QDateTime(day, QTime(21, 10, 0), zone), 51000, zone);
+        QVERIFY(u.active.isEmpty());
+        QVERIFY(u.finished.isEmpty());
+    }
+    void countdownWindowUiInteraction() {
+        Store store(":memory:");
+        const QDate today = QDate::currentDate();
+        const QTimeZone zone = QTimeZone::systemTimeZone();
+        Plan p = sample(today);
+        p.title = QStringLiteral("专注倒计时任务");
+        p.time = QTime(10, 0);
+        p.duration = 30;
+        store.create(p);
+
+        Window window(store, false);
+        window.show();
+
+        window.syncCountdown(QDateTime(today, QTime(10, 0, 0), zone), 1000, zone, true);
+        auto *cw = window.countdownWindow();
+        QVERIFY(cw);
+        QVERIFY(cw->isVisible());
+        QVERIFY(!cw->isFinishedMode());
+        QCOMPARE(cw->findChild<QLabel *>("countdownClock")->text(), QStringLiteral("30:00"));
+        QVERIFY(cw->isAlwaysOnTop());
+
+        // Toggle always-on-top off
+        auto *pin = cw->findChild<QPushButton *>("countdownPin");
+        QVERIFY(pin);
+        QTest::mouseClick(pin, Qt::LeftButton);
+        QVERIFY(!cw->isAlwaysOnTop());
+
+        // Collapse floating window; next second must stay collapsed and status remains Pending
+        auto *collapse = cw->findChild<QPushButton *>("countdownCollapse");
+        QVERIFY(collapse);
+        QTest::mouseClick(collapse, Qt::LeftButton);
+        QVERIFY(!cw->isVisible());
+        QCOMPARE(store.sessions(today).first().status, Status::Pending);
+
+        window.syncCountdown(QDateTime(today, QTime(10, 0, 1), zone), 2000, zone, true);
+        QVERIFY(!cw->isVisible());
+
+        // Reopen from main window hero button
+        auto *reopen = window.findChild<QPushButton *>("openCountdown");
+        QVERIFY(reopen && reopen->isVisible());
+        QTest::mouseClick(reopen, Qt::LeftButton);
+        QVERIFY(cw->isVisible());
+
+        // Reach end time continuously -> enters finished wrap-up mode without auto-changing status
+        window.syncCountdown(QDateTime(today, QTime(10, 29, 59), zone), 50000, zone, true);
+        window.syncCountdown(QDateTime(today, QTime(10, 30, 0), zone), 51000, zone, true);
+        QVERIFY(cw->isVisible());
+        QVERIFY(cw->isFinishedMode());
+        QCOMPARE(cw->findChild<QLabel *>("countdownClock")->text(), QStringLiteral("00:00"));
+        QCOMPARE(store.sessions(today).first().status, Status::Pending);
+
+        // Click "标记已完成" -> updates store and hides countdown window
+        auto *complete = cw->findChild<QPushButton *>("countdownComplete");
+        QVERIFY(complete);
+        QTest::mouseClick(complete, Qt::LeftButton);
+        QCOMPARE(store.sessions(today).first().status, Status::Completed);
+        QVERIFY(!cw->isVisible());
     }
     void closeKeepsTrayRunning() {
         if (!QSystemTrayIcon::isSystemTrayAvailable()) QSKIP("No system tray on this test platform");

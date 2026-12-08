@@ -35,7 +35,6 @@ if (-not $SkipDeploy) {
     Copy-Item (Join-Path $buildDir 'StudyAgenda.exe') $distDir -Force
     & (Join-Path $QtRoot 'bin\windeployqt.exe') --release --no-translations --no-opengl-sw --no-system-d3d-compiler (Join-Path $distDir 'StudyAgenda.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed.' }
-    Copy-Item (Join-Path $projectRoot 'README*.md') $distDir -Force
     $qtLicenses = Join-Path $QtRoot 'licenses'
     if (Test-Path $qtLicenses) { Copy-Item $qtLicenses (Join-Path $distDir 'qt-licenses') -Recurse -Force }
     Write-Host "Ready: $distDir\StudyAgenda.exe"

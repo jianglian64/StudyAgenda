@@ -236,10 +236,11 @@ void PaperCalendar::paintCell(QPainter *painter, const QRect &rect, QDate date) 
 // ============================================================================
 // SessionCard: Independent Warm Paper Card for a Single Study Session
 // ============================================================================
-SessionCard::SessionCard(const Session &session, bool isNext, bool editable, QWidget *parent)
+SessionCard::SessionCard(const Session &session, bool isNext, bool isActive, bool editable, QWidget *parent)
     : QFrame(parent), session_(session), editable_(editable) {
+    const bool highlighted = isActive || isNext;
     setProperty("sessionCard", true);
-    setProperty("isNext", isNext);
+    setProperty("isNext", highlighted);
     setProperty("cardMuted", session.status != Status::Pending);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
     setCursor(editable ? Qt::PointingHandCursor : Qt::ArrowCursor);
@@ -252,7 +253,7 @@ SessionCard::SessionCard(const Session &session, bool isNext, bool editable, QWi
     auto *accentBar = new QFrame;
     accentBar->setFixedWidth(4);
     QString barColor = QStringLiteral("#DFC5A8");
-    if (isNext) barColor = QStringLiteral("#B86B35");
+    if (highlighted) barColor = QStringLiteral("#B86B35");
     else if (session.status == Status::Completed) barColor = QStringLiteral("#3D6B52");
     else if (session.status == Status::Skipped) barColor = QStringLiteral("#C8C0B4");
     accentBar->setStyleSheet(QStringLiteral("background-color:%1;border:none;border-radius:2px;").arg(barColor));
@@ -265,7 +266,7 @@ SessionCard::SessionCard(const Session &session, bool isNext, bool editable, QWi
 
     auto *timeLabel = new QLabel(timeRange(session.plan));
     QString timeColor = QStringLiteral("#2E2A25");
-    if (isNext) timeColor = QStringLiteral("#B86B35");
+    if (highlighted) timeColor = QStringLiteral("#B86B35");
     else if (session.status != Status::Pending) timeColor = QStringLiteral("#8D857B");
     timeLabel->setStyleSheet(QStringLiteral("font-size:14px;font-weight:600;color:%1;background:transparent;").arg(timeColor));
     timeCol->addWidget(timeLabel);
@@ -305,13 +306,17 @@ SessionCard::SessionCard(const Session &session, bool isNext, bool editable, QWi
         .arg(session.status == Status::Pending ? QStringLiteral("#2E2A25") : QStringLiteral("#8B8379")));
     titleRow->addWidget(titleLabel, 1);
 
-    if (isNext) {
-        auto *nextBadge = new QLabel(QStringLiteral("下一项"));
-        nextBadge->setStyleSheet(QStringLiteral(
-            "font-size:11px;font-weight:600;color:#A05A29;background:#F5E2D0;"
-            "border:1px solid #E8C9AE;border-radius:9px;padding:2px 8px;"));
-        nextBadge->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        titleRow->addWidget(nextBadge);
+    if (isActive || isNext) {
+        auto *stateBadge = new QLabel(isActive ? QStringLiteral("进行中") : QStringLiteral("下一项"));
+        stateBadge->setStyleSheet(isActive
+            ? QStringLiteral(
+                "font-size:11px;font-weight:600;color:#FFFDF9;background:#B86B35;"
+                "border:1px solid #A05A29;border-radius:9px;padding:2px 8px;")
+            : QStringLiteral(
+                "font-size:11px;font-weight:600;color:#A05A29;background:#F5E2D0;"
+                "border:1px solid #E8C9AE;border-radius:9px;padding:2px 8px;"));
+        stateBadge->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        titleRow->addWidget(stateBadge);
     }
     contentCol->addLayout(titleRow);
 

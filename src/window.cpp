@@ -1,7 +1,9 @@
 #include "window.h"
+#include "countdown.h"
 #include "editor.h"
 #include "theme.h"
 #include "widgets.h"
+#include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QFrame>
@@ -15,6 +17,7 @@
 #include <QStatusBar>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <algorithm>
 #ifdef Q_OS_WIN
 #define NOMINMAX
 #include <windows.h>
@@ -39,7 +42,7 @@ QString formatCountdown(const Plan &plan, QTime now) {
 } // namespace
 
 Window::Window(Store &store, bool background, QWidget *parent)
-    : QMainWindow(parent), store_(store), reminder_(store), background_(background) {
+    : QMainWindow(parent), store_(store), reminder_(store), tracker_(store), background_(background) {
     setWindowTitle(QStringLiteral("StudyAgenda · 学习日程"));
     setWindowIcon(theme::appIcon());
     setStyleSheet(theme::appStyleSheet());
@@ -194,11 +197,20 @@ Window::Window(Store &store, bool background, QWidget *parent)
     nextOuter->addLayout(nextBody, 1);
 
     countdown_ = new QLabel;
+    countdown_->setObjectName("heroCountdown");
     countdown_->setStyleSheet(
         "font-size:12px;font-weight:600;color:#A05A29;background:#FFFDF9;"
         "border:1px solid #E8C9AE;border-radius:11px;padding:4px 10px;");
     countdown_->hide();
     nextOuter->addWidget(countdown_, 0, Qt::AlignVCenter);
+
+    openCountdownBtn_ = new QPushButton(QStringLiteral("倒计时窗口"));
+    openCountdownBtn_->setObjectName("openCountdown");
+    openCountdownBtn_->setProperty("chip", true);
+    openCountdownBtn_->setCursor(Qt::PointingHandCursor);
+    openCountdownBtn_->hide();
+    connect(openCountdownBtn_, &QPushButton::clicked, this, &Window::reopenCountdown);
+    nextOuter->addWidget(openCountdownBtn_, 0, Qt::AlignVCenter);
     content->addWidget(nextCard);
 
     // Empty state card (replaces scroll area when no sessions)
@@ -251,13 +263,38 @@ Window::Window(Store &store, bool background, QWidget *parent)
     connect(calendar_, &QCalendarWidget::selectionChanged, this, &Window::refresh);
 
     // ========================================================================
-    // System Tray & Reminder Timers (unchanged core behavior)
+    // Independent Frosted Countdown Window
+    // ========================================================================
+    countdownWindow_ = std::make_unique<CountdownWindow>(nullptr);
+    connect(countdownWindow_.get(), &CountdownWindow::statusChosen, this, [this](const Session &s, Status st) {
+        applySessionStatus(s, st);
+    });
+    connect(countdownWindow_.get(), &CountdownWindow::openAgendaRequested, this, [this](QDate date) {
+        openDate(date);
+    });
+    connect(countdownWindow_.get(), &CountdownWindow::collapsed, this, [this] {
+        if (countdownWindow_->isFinishedMode()) {
+            finishedSession_.reset();
+            if (!activeSessions_.isEmpty()) {
+                collapsedKey_ = activeSessions_.first().key();
+            }
+            updateLiveCountdownUi();
+            refresh();
+        } else {
+            collapsedKey_ = countdownWindow_->currentKey();
+        }
+    });
+
+    // ========================================================================
+    // System Tray & Reminder Timers
     // ========================================================================
     tray_ = new QSystemTrayIcon(windowIcon(), this);
     tray_->setToolTip(QStringLiteral("StudyAgenda · 学习日程"));
     auto *menu = new QMenu(this);
     menu->setStyleSheet(theme::appStyleSheet());
     menu->addAction(QStringLiteral("打开今天的日程"), this, [this] { openDate(QDate::currentDate()); });
+    openCountdownAction_ = menu->addAction(QStringLiteral("打开当前倒计时"), this, &Window::reopenCountdown);
+    openCountdownAction_->setEnabled(false);
     menu->addSeparator();
     menu->addAction(QStringLiteral("退出 StudyAgenda"), qApp, &QApplication::quit);
     tray_->setContextMenu(menu);
@@ -266,7 +303,12 @@ Window::Window(Store &store, bool background, QWidget *parent)
             openDate(QDate::currentDate());
         }
     });
-    connect(tray_, &QSystemTrayIcon::messageClicked, this, [this] { openDate(notificationDate_); });
+    connect(tray_, &QSystemTrayIcon::messageClicked, this, [this] {
+        openDate(notificationDate_);
+        if (notificationOpensCountdown_ && (finishedSession_.has_value() || !activeSessions_.isEmpty())) {
+            reopenCountdown();
+        }
+    });
     if (background_ && QSystemTrayIcon::isSystemTrayAvailable()) tray_->show();
 
     elapsed_.start();
@@ -281,10 +323,18 @@ Window::Window(Store &store, bool background, QWidget *parent)
         connect(refreshTimer, &QTimer::timeout, this, &Window::refresh);
         refreshTimer->start(30000);
         // Establish a baseline immediately so startup never catches up missed reminders.
-        reminder_.poll(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone());
+        const auto bootNow = QDateTime::currentDateTimeUtc();
+        const auto bootMono = elapsed_.elapsed();
+        const auto bootZone = QTimeZone::systemTimeZone();
+        reminder_.poll(bootNow, bootMono, bootZone);
+        syncCountdown(bootNow, bootMono, bootZone, true);
     }
     refresh();
 }
+
+Window::~Window() = default;
+
+CountdownWindow *Window::countdownWindow() const { return countdownWindow_.get(); }
 
 QDate Window::selectedDate() const { return calendar_->selectedDate(); }
 bool Window::trayVisible() const { return tray_->isVisible(); }
@@ -334,28 +384,31 @@ void Window::refresh() {
         const QTime now = QTime::currentTime();
         const bool editable = (currentDay >= today);
 
+        auto isSessionActive = [this](const Session &s) {
+            for (const auto &a : activeSessions_) {
+                if (a.session.plan.id == s.plan.id && a.session.date == s.date) return true;
+            }
+            return false;
+        };
+
         for (int i = 0; i < sessions_.size(); ++i) {
             const auto &session = sessions_[i];
             if (session.status == Status::Completed) ++completedCount;
             else if (session.status == Status::Skipped) ++skippedCount;
             else ++pendingCount;
 
-            const bool isNext = upcoming.isEmpty() && session.status == Status::Pending
+            const bool isActive = isSessionActive(session);
+            const bool isNext = !isActive && upcoming.isEmpty() && session.status == Status::Pending
                 && (currentDay > today || (currentDay == today && session.plan.time >= now));
             if (isNext) {
                 upcoming = timeRange(session.plan) + QStringLiteral("  ·  ") + session.plan.title;
                 if (currentDay == today) countdownText = formatCountdown(session.plan, now);
             }
 
-            auto *card = new SessionCard(session, isNext, editable, agendaList_);
+            auto *card = new SessionCard(session, isNext, isActive, editable, agendaList_);
             connect(card, &SessionCard::statusChanged, this, [this](const Session &s, Status st) {
-                try {
-                    store_.setStatus(s.plan.id, s.date, st);
-                } catch (const std::exception &e) {
-                    showError(e);
-                }
                 // Let the combo box finish emitting its signal before rebuilding cards.
-                QTimer::singleShot(0, this, &Window::refresh);
+                QTimer::singleShot(0, this, [this, s, st] { applySessionStatus(s, st); });
             });
             connect(card, &SessionCard::editRequested, this, [this](const Session &s) {
                 editSession(s, false);
@@ -368,7 +421,19 @@ void Window::refresh() {
         agendaLayout_->addStretch();
 
         // Update Next Session Hero Card
-        if (!upcoming.isEmpty()) {
+        if (currentDay == today && !activeSessions_.isEmpty()) {
+            const auto &active = activeSessions_.first();
+            nextBadge_->setText(QStringLiteral("正在进行中"));
+            next_->setText(timeRange(active.session.plan) + QStringLiteral("  ·  ") + active.session.plan.title);
+            countdown_->setText(QStringLiteral("剩余 ") + formatRemainingClock(active.remainingSecs));
+            countdown_->show();
+        } else if (finishedSession_.has_value() && currentDay == finishedSession_->date) {
+            nextBadge_->setText(QStringLiteral("学习时间到"));
+            next_->setText(timeRange(finishedSession_->plan) + QStringLiteral("  ·  ")
+                + finishedSession_->plan.title + QStringLiteral("（请标记状态）"));
+            countdown_->setText(QStringLiteral("00:00"));
+            countdown_->show();
+        } else if (!upcoming.isEmpty()) {
             nextBadge_->setText(QStringLiteral("下一项学习"));
             next_->setText(upcoming);
             if (!countdownText.isEmpty()) {
@@ -386,6 +451,7 @@ void Window::refresh() {
             next_->setText(QStringLiteral("所选日期没有待开始的学习安排。"));
             countdown_->hide();
         }
+        updateLiveCountdownUi();
 
         // Update Sidebar Daily Progress Card
         const int total = static_cast<int>(sessions_.size());
@@ -405,6 +471,136 @@ void Window::refresh() {
     }
 }
 
+void Window::applySessionStatus(const Session &session, Status status) {
+    try {
+        store_.setStatus(session.plan.id, session.date, status);
+    } catch (const std::exception &e) {
+        showError(e);
+    }
+    if (finishedSession_.has_value()
+        && finishedSession_->plan.id == session.plan.id
+        && finishedSession_->date == session.date) {
+        finishedSession_.reset();
+    }
+    if (background_) {
+        syncCountdown(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone(), false);
+    } else if (countdownWindow_) {
+        if (!finishedSession_.has_value()) {
+            activeSessions_.erase(
+                std::remove_if(activeSessions_.begin(), activeSessions_.end(), [&](const ActiveSession &a) {
+                    return a.session.plan.id == session.plan.id && a.session.date == session.date;
+                }),
+                activeSessions_.end());
+            if (activeSessions_.isEmpty()) countdownWindow_->clearAndHide();
+            else countdownWindow_->updateRunning(activeSessions_);
+        }
+    }
+    refresh();
+}
+
+void Window::reopenCountdown() {
+    collapsedKey_ = {};
+    if (finishedSession_.has_value()) {
+        countdownWindow_->showFinished(*finishedSession_);
+        countdownWindow_->present(true);
+    } else if (!activeSessions_.isEmpty()) {
+        countdownWindow_->updateRunning(activeSessions_);
+        countdownWindow_->present(true);
+    }
+}
+
+void Window::updateLiveCountdownUi() {
+    const bool hasCountdown = finishedSession_.has_value() || !activeSessions_.isEmpty();
+    openCountdownBtn_->setVisible(hasCountdown);
+    openCountdownAction_->setEnabled(hasCountdown);
+
+    if (finishedSession_.has_value()) {
+        tray_->setToolTip(QStringLiteral("StudyAgenda · 学习时间到「%1」").arg(finishedSession_->plan.title));
+    } else if (!activeSessions_.isEmpty()) {
+        const auto &active = activeSessions_.first();
+        const QString rem = formatRemainingClock(active.remainingSecs);
+        tray_->setToolTip(QStringLiteral("StudyAgenda · 正在学习「%1」剩余 %2")
+            .arg(active.session.plan.title, rem));
+        if (selectedDate() == QDate::currentDate()) {
+            nextBadge_->setText(QStringLiteral("正在进行中"));
+            next_->setText(timeRange(active.session.plan) + QStringLiteral("  ·  ") + active.session.plan.title);
+            countdown_->setText(QStringLiteral("剩余 ") + rem);
+            countdown_->show();
+        }
+    } else {
+        tray_->setToolTip(QStringLiteral("StudyAgenda · 学习日程"));
+    }
+}
+
+void Window::syncCountdown(const QDateTime &now, qint64 monotonicMs, const QTimeZone &zone, bool autoPopup) {
+    const bool hadActive = !activeSessions_.isEmpty();
+    const SessionKey prevFirstKey = hadActive ? activeSessions_.first().key() : SessionKey{};
+
+    const auto update = tracker_.sync(now, monotonicMs, zone);
+    activeSessions_ = update.active;
+
+    if (finishedSession_.has_value()) {
+        bool stillPending = false;
+        for (const auto &s : store_.sessions(finishedSession_->date)) {
+            if (s.plan.id == finishedSession_->plan.id && s.status == Status::Pending) {
+                stillPending = true;
+                finishedSession_ = s;
+                break;
+            }
+        }
+        if (!stillPending) finishedSession_.reset();
+    }
+
+    bool structureChanged = (hadActive != !activeSessions_.isEmpty())
+        || (!activeSessions_.isEmpty() && activeSessions_.first().key() != prevFirstKey)
+        || !update.started.isEmpty() || !update.finished.isEmpty();
+
+    if (!update.finished.isEmpty()) {
+        finishedSession_ = update.finished.last();
+        collapsedKey_ = {};
+        notificationDate_ = finishedSession_->date;
+        notificationOpensCountdown_ = true;
+        if (background_ && tray_->isVisible()) {
+            QStringList lines;
+            for (const auto &s : update.finished) {
+                lines.append(s.plan.title + QStringLiteral("  ") + timeRange(s.plan));
+            }
+            lines.append(QStringLiteral("本段学习时间已结束，请标记完成或跳过。"));
+            tray_->showMessage(QStringLiteral("学习时间到 · StudyAgenda"), lines.join('\n'), QSystemTrayIcon::Information);
+        }
+        countdownWindow_->showFinished(*finishedSession_);
+        if (autoPopup) countdownWindow_->present(false);
+    } else if (!activeSessions_.isEmpty()) {
+        if (finishedSession_.has_value() && !update.started.isEmpty()) {
+            finishedSession_.reset();
+        }
+        if (!finishedSession_.has_value()) {
+            countdownWindow_->updateRunning(activeSessions_);
+            bool collapsedStillActive = false;
+            for (const auto &a : activeSessions_) {
+                if (a.key() == collapsedKey_) {
+                    collapsedStillActive = true;
+                    break;
+                }
+            }
+            if (!collapsedStillActive) collapsedKey_ = {};
+            const bool shouldPopup = autoPopup
+                && collapsedKey_ != countdownWindow_->currentKey()
+                && (!update.started.isEmpty() || !initializedCountdown_);
+            if (shouldPopup) countdownWindow_->present(false);
+        }
+    } else {
+        collapsedKey_ = {};
+        if (!finishedSession_.has_value() && countdownWindow_->isVisible()) {
+            countdownWindow_->clearAndHide();
+        }
+    }
+
+    initializedCountdown_ = true;
+    updateLiveCountdownUi();
+    if (structureChanged) refresh();
+}
+
 void Window::createPlan() {
     Plan plan;
     plan.start = qMax(selectedDate(), QDate::currentDate());
@@ -414,6 +610,9 @@ void Window::createPlan() {
         store_.create(editor.plan());
         calendar_->refreshMarks();
         calendar_->setSelectedDate(editor.plan().start);
+        if (background_) {
+            syncCountdown(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone(), true);
+        }
         refresh();
     } catch (const std::exception &e) {
         showError(e);
@@ -433,6 +632,9 @@ void Window::editSession(const Session &session, bool deleting) {
             store_.edit(session, editor.plan(), *range);
         }
         calendar_->refreshMarks();
+        if (background_) {
+            syncCountdown(QDateTime::currentDateTimeUtc(), elapsed_.elapsed(), QTimeZone::systemTimeZone(), false);
+        }
         refresh();
     } catch (const std::exception &e) {
         showError(e);
@@ -442,16 +644,23 @@ void Window::editSession(const Session &session, bool deleting) {
 void Window::tick() {
     try {
         const auto now = QDateTime::currentDateTimeUtc();
-        const auto due = reminder_.poll(now, elapsed_.elapsed(), QTimeZone::systemTimeZone());
+        const auto mono = elapsed_.elapsed();
+        const auto zone = QTimeZone::systemTimeZone();
+        const auto due = reminder_.poll(now, mono, zone);
         if (!due.isEmpty()) {
             QStringList lines;
             for (const auto &session : due) {
                 lines.append(session.plan.title + QStringLiteral("  ") + timeRange(session.plan));
             }
             notificationDate_ = due.first().date;
+            notificationOpensCountdown_ = true;
+            collapsedKey_ = {};
+            finishedSession_.reset();
             tray_->showMessage(QStringLiteral("该学习了 · StudyAgenda"), lines.join('\n'), QSystemTrayIcon::Information);
-            refresh();
         }
+        syncCountdown(now, mono, zone, true);
+        if (!due.isEmpty()) refresh();
+
         const auto today = QDate::currentDate();
         if (today != today_) {
             const bool follow = selectedDate() == today_;
@@ -479,6 +688,7 @@ bool Window::nativeEvent(const QByteArray &type, void *message, qintptr *result)
     const auto *msg = static_cast<MSG *>(message);
     if (msg->message == WM_POWERBROADCAST || msg->message == WM_TIMECHANGE || msg->message == WM_SETTINGCHANGE) {
         reminder_.reset();
+        tracker_.reset();
     }
 #endif
     return QMainWindow::nativeEvent(type, message, result);

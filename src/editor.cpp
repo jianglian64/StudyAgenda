@@ -165,7 +165,7 @@ Editor::Editor(const Plan &plan, QDate effectiveDate, bool editing, bool onlyThi
     effCol->addWidget(fieldLabel(QStringLiteral("生效日期")));
     start_ = new QDateEdit(editing ? effectiveDate : qMax(plan.start, QDate::currentDate()));
     start_->setObjectName("planStart");
-    start_->setCalendarPopup(true);
+    start_->setCalendarPopup(false);
     start_->setDisplayFormat("yyyy-MM-dd");
     start_->setMinimumDate(QDate::currentDate());
     start_->setEnabled(!editing);
@@ -226,7 +226,7 @@ Editor::Editor(const Plan &plan, QDate effectiveDate, bool editing, bool onlyThi
 
     end_ = new QDateEdit(plan.end.isValid() ? plan.end : start_->date().addMonths(1));
     end_->setObjectName("planEnd");
-    end_->setCalendarPopup(true);
+    end_->setCalendarPopup(false);
     end_->setDisplayFormat("yyyy-MM-dd");
     end_->setEnabled(!onlyThis && hasEnd_->isChecked());
     end_->setMinimumHeight(32);

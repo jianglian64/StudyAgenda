@@ -38,7 +38,7 @@ private:
 class SessionCard : public QFrame {
     Q_OBJECT
 public:
-    SessionCard(const Session &session, bool isNext, bool editable, QWidget *parent = nullptr);
+    SessionCard(const Session &session, bool isNext, bool isActive, bool editable, QWidget *parent = nullptr);
     const Session &session() const { return session_; }
 signals:
     void statusChanged(const Session &session, Status status);
