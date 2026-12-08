@@ -191,7 +191,8 @@ Editor::Editor(const Plan &plan, QDate effectiveDate, bool editing, bool onlyThi
 
     // Capsule weekday toggles
     auto *weekWrap = new QWidget;
-    weekWrap->setStyleSheet("background:transparent;");
+    weekWrap->setObjectName("weekWrap");
+    weekWrap->setStyleSheet("QWidget#weekWrap { background: transparent; }");
     auto *weekLayout = new QHBoxLayout(weekWrap);
     weekLayout->setContentsMargins(0, 2, 0, 2);
     weekLayout->setSpacing(8);
@@ -201,11 +202,13 @@ Editor::Editor(const Plan &plan, QDate effectiveDate, bool editing, bool onlyThi
         QStringLiteral("一"), QStringLiteral("二"), QStringLiteral("三"), QStringLiteral("四"),
         QStringLiteral("五"), QStringLiteral("六"), QStringLiteral("日")
     };
+    const bool presetWeekly = (plan.weekdays != 127);
     for (int i = 0; i < 7; ++i) {
         days_[i] = new QPushButton(labels[i]);
+        days_[i]->setObjectName(QStringLiteral("weekday_%1").arg(i));
         days_[i]->setProperty("dayPill", true);
         days_[i]->setCheckable(true);
-        days_[i]->setChecked(plan.weekdays & (1 << i));
+        days_[i]->setChecked(presetWeekly && ((plan.weekdays & (1 << i)) != 0));
         days_[i]->setCursor(Qt::PointingHandCursor);
         days_[i]->setFocusPolicy(Qt::NoFocus);
         days_[i]->setAutoDefault(false);

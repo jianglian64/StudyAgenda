@@ -246,8 +246,17 @@ QPushButton[dayPill="true"]:hover {
 QPushButton[dayPill="true"]:checked {
     background-color: #B86B35;
     color: #FFFDF9;
-    border-color: #A05A29;
+    border: 1px solid #A85E2B;
     font-weight: 600;
+}
+
+QPushButton[dayPill="true"]:checked:hover {
+    background-color: #A05A29;
+    border-color: #915022;
+}
+
+QPushButton[dayPill="true"]:checked:pressed {
+    background-color: #8B4D22;
 }
 
 QPushButton[dayPill="true"]:disabled {

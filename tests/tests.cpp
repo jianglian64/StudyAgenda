@@ -226,6 +226,11 @@ private slots:
             QVERIFY(title && save && startEdit && endEdit);
             QVERIFY(!startEdit->calendarPopup());
             QVERIFY(!endEdit->calendarPopup());
+            for (int d = 0; d < 7; ++d) {
+                auto *pill = editor->findChild<QPushButton *>(QStringLiteral("weekday_%1").arg(d));
+                QVERIFY(pill);
+                QVERIFY(!pill->isChecked());
+            }
             QTest::mouseClick(save,Qt::LeftButton);
             QVERIFY(editor->isVisible()); // empty titles are rejected in the actual dialog
             QVERIFY(!editor->findChild<QLabel *>("validationError")->text().isEmpty());
